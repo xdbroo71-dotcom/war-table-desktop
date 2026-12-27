@@ -1,0 +1,48 @@
+
+name: Build WAR TABLE for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'WAR_TABLE_Windows11_Electron.zip'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract project
+        shell: pwsh
+        run: |
+          Expand-Archive -Path "WAR_TABLE_Windows11_Electron.zip" -DestinationPath "extracted"
+          $package = Get-ChildItem "extracted" -Filter "package.json" -Recurse | Select-Object -First 1
+          if (-not $package) {
+            throw "package.json tidak ditemukan di dalam ZIP."
+          }
+          "PROJECT_DIR=$($package.Directory.FullName)" >> $env:GITHUB_ENV
+
+      - name: Install dependencies
+        run: npm install
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Build Windows application
+        run: npm run build
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAR-TABLE-Windows-11
+          path: ${{ env.PROJECT_DIR }}/dist/*
+          if-no-files-found: error
+          retention-days: 7
