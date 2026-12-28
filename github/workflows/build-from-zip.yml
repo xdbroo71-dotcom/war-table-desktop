@@ -1,0 +1,60 @@
+name: Build WAR TABLE from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'WAR_TABLE_GITHUB_ACTIONS_READY.zip'
+      - '.github/workflows/build-from-zip.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract project ZIP and build Windows EXE
+        shell: pwsh
+        run: |
+          $zipPath = Join-Path $env:GITHUB_WORKSPACE 'WAR_TABLE_GITHUB_ACTIONS_READY.zip'
+          if (!(Test-Path $zipPath)) {
+            throw 'WAR_TABLE_GITHUB_ACTIONS_READY.zip was not found in the repository root.'
+          }
+
+          $extractPath = Join-Path $env:GITHUB_WORKSPACE 'extracted-project'
+          if (Test-Path $extractPath) { Remove-Item $extractPath -Recurse -Force }
+          New-Item -ItemType Directory -Path $extractPath | Out-Null
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $extractPath -Force
+
+          $packageFile = Get-ChildItem -Path $extractPath -Filter 'package.json' -Recurse -File | Select-Object -First 1
+          if (!$packageFile) { throw 'package.json was not found inside the uploaded ZIP.' }
+          $projectDir = $packageFile.Directory.FullName
+          Write-Host "Building project in $projectDir"
+          Push-Location $projectDir
+          try {
+            npm install
+            if ($LASTEXITCODE -ne 0) { throw 'npm install failed.' }
+            npm run dist
+            if ($LASTEXITCODE -ne 0) { throw 'Electron Builder failed.' }
+            if (!(Test-Path (Join-Path $projectDir 'dist'))) { throw 'dist folder was not created.' }
+          }
+          finally {
+            Pop-Location
+          }
+
+      - name: Upload Windows EXE files
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAR-TABLE-Windows-EXE
+          path: extracted-project/**/dist/*.exe
+          if-no-files-found: error
+          compression-level: 0
