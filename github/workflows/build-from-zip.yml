@@ -22,34 +22,34 @@ jobs:
         with:
           node-version: 22
 
-      - name: Extract project ZIP and build Windows EXE
+      - name: Extract project ZIP
         shell: pwsh
         run: |
           $zipPath = Join-Path $env:GITHUB_WORKSPACE 'WAR_TABLE_GITHUB_ACTIONS_READY.zip'
-          if (!(Test-Path $zipPath)) {
-            throw 'WAR_TABLE_GITHUB_ACTIONS_READY.zip was not found in the repository root.'
-          }
-
+          if (!(Test-Path $zipPath)) { throw 'WAR_TABLE_GITHUB_ACTIONS_READY.zip was not found in the repository root.' }
           $extractPath = Join-Path $env:GITHUB_WORKSPACE 'extracted-project'
           if (Test-Path $extractPath) { Remove-Item $extractPath -Recurse -Force }
           New-Item -ItemType Directory -Path $extractPath | Out-Null
           Expand-Archive -LiteralPath $zipPath -DestinationPath $extractPath -Force
-
           $packageFile = Get-ChildItem -Path $extractPath -Filter 'package.json' -Recurse -File | Select-Object -First 1
           if (!$packageFile) { throw 'package.json was not found inside the uploaded ZIP.' }
           $projectDir = $packageFile.Directory.FullName
-          Write-Host "Building project in $projectDir"
-          Push-Location $projectDir
-          try {
-            npm install
-            if ($LASTEXITCODE -ne 0) { throw 'npm install failed.' }
-            npm run dist
-            if ($LASTEXITCODE -ne 0) { throw 'Electron Builder failed.' }
-            if (!(Test-Path (Join-Path $projectDir 'dist'))) { throw 'dist folder was not created.' }
-          }
-          finally {
-            Pop-Location
-          }
+          "PROJECT_DIR=$projectDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Project directory: $projectDir"
+
+      - name: Install Electron dependencies
+        shell: pwsh
+        run: |
+          Set-Location $env:PROJECT_DIR
+          npm install
+          if ($LASTEXITCODE -ne 0) { throw 'npm install failed.' }
+
+      - name: Build Windows installer and portable EXE
+        shell: pwsh
+        run: |
+          Set-Location $env:PROJECT_DIR
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { throw 'npm run dist failed. Check package.json scripts.' }
 
       - name: Upload Windows EXE files
         uses: actions/upload-artifact@v4
